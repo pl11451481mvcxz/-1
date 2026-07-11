@@ -1,0 +1,406 @@
+-- 打屁股之战脚本 - 完整反检测版
+local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
+
+local Window = Rayfield:CreateWindow({
+   Name = "打屁股之战脚本",
+   LoadingTitle = "加载中...",
+   LoadingSubtitle = "by AI",
+   ConfigurationSaving = {
+      Enabled = false,
+      FolderName = nil,
+      FileName = "SlapBattles"
+   },
+   KeySystem = false
+})
+
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local LocalPlayer = Players.LocalPlayer
+
+local AnnounceTab = Window:CreateTab("公告")
+local PlayerTab = Window:CreateTab("玩家")
+local TeleportTab = Window:CreateTab("传送")
+
+AnnounceTab:CreateLabel("依旧AI做的", Color3.fromRGB(255, 255, 0))
+
+-- 功能状态
+local trackEnabled = false
+local trackConnection = nil
+local autoAttackEnabled = false
+local autoAttackConnection = nil
+local remoteAttackEnabled = false
+local remoteAttackConnection = nil
+local espEnabled = false
+local highlights = {}
+local spinEnabled = false
+local spinConnection = nil
+
+local function isSelfAlive()
+    local char = LocalPlayer.Character
+    return char and char:FindFirstChild("Humanoid") and char:FindFirstChild("HumanoidRootPart") and char.Humanoid.Health > 0
+end
+
+local function teleportTo(pos)
+    local char = LocalPlayer.Character
+    if char and char:FindFirstChild("HumanoidRootPart") then
+        char.HumanoidRootPart.CFrame = CFrame.new(pos)
+    end
+end
+
+local function getTargets()
+    local targets = {}
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LocalPlayer and p.Character then
+            local hum = p.Character:FindFirstChild("Humanoid")
+            if hum and hum.Health > 0 then
+                table.insert(targets, p)
+            end
+        end
+    end
+    return targets
+end
+
+-- 尝试所有攻击方式
+local function doHit(player)
+    if not player or not player.Character then return false end
+    local hum = player.Character:FindFirstChild("Humanoid")
+    if not hum or hum.Health <= 0 then return false end
+    
+    local generalHit = RS:FindFirstChild("GeneralHit")
+    local rightArm = player.Character:FindFirstChild("Right Arm")
+    local leftArm = player.Character:FindFirstChild("Left Arm")
+    local head = player.Character:FindFirstChild("Head")
+    local root = player.Character:FindFirstChild("HumanoidRootPart")
+    
+    if generalHit then
+        if rightArm then pcall(function() generalHit:FireServer(rightArm) end) end
+        if leftArm then pcall(function() generalHit:FireServer(leftArm) end) end
+        if head then pcall(function() generalHit:FireServer(head) end) end
+        if root then pcall(function() generalHit:FireServer(root) end) end
+        pcall(function() generalHit:FireServer(player.Character) end)
+    end
+    
+    -- 尝试其他Hit事件
+    for _, v in ipairs(RS:GetChildren()) do
+        if v:IsA("RemoteEvent") and v ~= generalHit and string.find(string.lower(v.Name), "hit") then
+            if rightArm then pcall(function() v:FireServer(rightArm) end) end
+            if leftArm then pcall(function() v:FireServer(leftArm) end) end
+            if head then pcall(function() v:FireServer(head) end) end
+            pcall(function() v:FireServer(player.Character) end)
+        end
+    end
+    
+    return true
+end
+
+-- 随机休息
+local function randomRest()
+    local restTime = math.random(3, 8)
+    task.wait(restTime)
+end
+
+local function stopTrack()
+    trackEnabled = false
+    if trackConnection then trackConnection:Disconnect(); trackConnection = nil end
+end
+
+local function stopAutoAttack()
+    autoAttackEnabled = false
+    if autoAttackConnection then autoAttackConnection:Disconnect(); autoAttackConnection = nil end
+end
+
+local function stopRemoteAttack()
+    remoteAttackEnabled = false
+    if remoteAttackConnection then remoteAttackConnection:Disconnect(); remoteAttackConnection = nil end
+end
+
+local function stopSpin()
+    spinEnabled = false
+    if spinConnection then spinConnection:Disconnect(); spinConnection = nil end
+end
+
+local function stopAllAttacks()
+    stopTrack()
+    stopAutoAttack()
+    stopRemoteAttack()
+end
+
+-- 追踪玩家（反检测）
+local function startTracking()
+    stopAllAttacks()
+    trackEnabled = true
+    local hitCount = 0
+    local lastTarget = nil
+    
+    trackConnection = RunService.Heartbeat:Connect(function()
+        if not trackEnabled or not isSelfAlive() then return end
+        
+        -- 攻击2-4次后休息
+        if hitCount >= math.random(2, 4) then
+            randomRest()
+            hitCount = 0
+            lastTarget = nil
+            return
+        end
+        
+        local targets = getTargets()
+        if #targets == 0 then return end
+        
+        local target
+        if #targets == 1 then
+            target = targets[1]
+        else
+            repeat
+                target = targets[math.random(#targets)]
+            until target ~= lastTarget
+        end
+        
+        local targetRoot = target.Character:FindFirstChild("HumanoidRootPart")
+        if targetRoot then
+            local myRoot = LocalPlayer.Character.HumanoidRootPart
+            -- 随机偏移瞬移
+            myRoot.CFrame = CFrame.new(
+                targetRoot.Position + Vector3.new(math.random(-4,4), 0, math.random(-4,4)),
+                targetRoot.Position
+            )
+            -- 随机延迟后攻击
+            task.wait(math.random(2, 5) / 10)
+            if trackEnabled then
+                doHit(target)
+                hitCount = hitCount + 1
+                lastTarget = target
+            end
+        end
+        -- 每次攻击间隔1-2秒
+        task.wait(math.random(10, 20) / 10)
+    end)
+end
+
+-- 靠近自动攻击（反检测）
+local function startAutoAttack()
+    stopAllAttacks()
+    autoAttackEnabled = true
+    local hitCount = 0
+    local lastTarget = nil
+    
+    autoAttackConnection = RunService.Heartbeat:Connect(function()
+        if not autoAttackEnabled or not isSelfAlive() then return end
+        
+        -- 攻击3-5次后休息
+        if hitCount >= math.random(3, 5) then
+            randomRest()
+            hitCount = 0
+            lastTarget = nil
+            return
+        end
+        
+        local myRoot = LocalPlayer.Character.HumanoidRootPart
+        local myPos = myRoot.Position
+        
+        local closest = nil
+        local closestDist = 6
+        
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer and p.Character then
+                local root = p.Character:FindFirstChild("HumanoidRootPart")
+                local hum = p.Character:FindFirstChild("Humanoid")
+                if root and hum and hum.Health > 0 then
+                    local dist = (myPos - root.Position).Magnitude
+                    if dist < closestDist and p ~= lastTarget then
+                        closestDist = dist
+                        closest = p
+                    end
+                end
+            end
+        end
+        
+        if closest then
+            doHit(closest)
+            hitCount = hitCount + 1
+            lastTarget = closest
+            -- 随机间隔0.5-1.5秒
+            task.wait(math.random(5, 15) / 10)
+        else
+            task.wait(0.3)
+        end
+    end)
+end
+
+-- 远程打人（反检测）
+local function startRemoteAttack()
+    stopAllAttacks()
+    remoteAttackEnabled = true
+    local hitCount = 0
+    local lastTarget = nil
+    
+    remoteAttackConnection = RunService.Heartbeat:Connect(function()
+        if not remoteAttackEnabled then return end
+        
+        -- 攻击4-6次后休息
+        if hitCount >= math.random(4, 6) then
+            randomRest()
+            hitCount = 0
+            lastTarget = nil
+            return
+        end
+        
+        local targets = getTargets()
+        if #targets == 0 then return end
+        
+        local target
+        if #targets == 1 then
+            target = targets[1]
+        else
+            repeat
+                target = targets[math.random(#targets)]
+            until target ~= lastTarget
+        end
+        
+        doHit(target)
+        hitCount = hitCount + 1
+        lastTarget = target
+        -- 随机间隔0.8-2秒
+        task.wait(math.random(8, 20) / 10)
+    end)
+end
+
+-- 旋转玩家
+local function startSpin()
+    stopSpin()
+    spinEnabled = true
+    spinConnection = RunService.Heartbeat:Connect(function(dt)
+        if not spinEnabled or not isSelfAlive() then return end
+        local root = LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+        if root then
+            root.CFrame = root.CFrame * CFrame.Angles(0, math.rad(dt * 360), 0)
+        end
+    end)
+end
+
+-- ============ 玩家标签 ============
+
+PlayerTab:CreateToggle({
+   Name = "追踪玩家",
+   CurrentValue = false,
+   Callback = function(state)
+       if state then startTracking() else stopTrack() end
+   end
+})
+
+PlayerTab:CreateToggle({
+   Name = "靠近自动攻击",
+   CurrentValue = false,
+   Callback = function(state)
+       if state then startAutoAttack() else stopAutoAttack() end
+   end
+})
+
+PlayerTab:CreateToggle({
+   Name = "远程打人",
+   CurrentValue = false,
+   Callback = function(state)
+       if state then startRemoteAttack() else stopRemoteAttack() end
+   end
+})
+
+PlayerTab:CreateToggle({
+   Name = "旋转玩家",
+   CurrentValue = false,
+   Callback = function(state)
+       if state then startSpin() else stopSpin() end
+   end
+})
+
+PlayerTab:CreateToggle({
+   Name = "透视ESP",
+   CurrentValue = false,
+   Callback = function(state)
+       espEnabled = state
+       if state then
+           for _, p in ipairs(Players:GetPlayers()) do
+               if p ~= LocalPlayer and p.Character then
+                   pcall(function()
+                       local hl = Instance.new("Highlight")
+                       hl.FillColor = Color3.fromRGB(180, 180, 180)
+                       hl.OutlineColor = Color3.fromRGB(180, 180, 180)
+                       hl.FillTransparency = 0.85
+                       hl.OutlineTransparency = 0.6
+                       hl.Parent = p.Character
+                       highlights[p] = hl
+                   end)
+               end
+           end
+       else
+           for p, hl in pairs(highlights) do
+               pcall(function() hl:Destroy() end)
+           end
+           highlights = {}
+       end
+   end
+})
+
+-- ============ 传送标签 ============
+
+TeleportTab:createLabel("地图传送点"，Color3.fromRGB(255，255，0))
+
+TeleportTab:createButton({Name="石雕"，callback=函数()teleportTo(Vector3.new(250，20，0))end})
+TeleportTab:createButton({Name="樱花"，callback=函数()teleportTo(Vector3.new(0，20，195))end})
+TeleportTab:createButton({Name="樱花1"，Callback=function(){\f25TeleportTo(Vector3.new(0，20，-195))end}
+TeleportTab:createButton({Name="炮"，callback=函数()teleportTo(Vector3.new(250，90，200))end})
+TeleportTab:createButton({Name="神秘领巴掌数"，callback=函数()teleportTo(Vector3.new(-400，60，0))end})
+
+TeleportTab:createLabel("通用传送"，Color3.fromRGB(255，255，0))
+
+本地savedPos=nil
+
+TeleportTab:createButton({
+Name="保存当前位置"，
+callback=函数()
+如果isSelfAlive()，则savedPos=LocalPlayer。性格。HumanoidRootPart。位置结束
+结束
+})
+
+TeleportTab:createButton({
+姓名="传送到保存位置"，
+callback=函数()
+如果savedPos，则传送到(savedPos)结束
+结束
+})
+
+TeleportTab:createButton({
+姓名="传送到随机玩家"，
+callback=函数()
+本地目标=gettargets()
+如果#targets>0，则
+局部根=targets[math.random(#targets)]。字符：FindFirstChild("HumanoidRootPart")
+如果根，则传送到(Root.Position+Vector3.new(数学。随机(-3，3)，0，数学。random(-3，3))结束
+结束
+结束
+})
+
+-- ============ 玩家事件 ============
+
+players.PlayerAdded：连接(函数(播放器)
+player.CharacterAdded:Connect(函数(char)
+如果espEnabled和player~=LocalPlayer，则
+任务.等待(数学.随机(2，5))
+pcall(函数()
+local hl=Instance.new(“突出显示”)
+hl.FillColor=Color3.fromRGB(180，180，180)
+hl.OutlineColor=Color3.fromRGB(180，180，180)
+hl.FillTransparency=0.85
+hl.OutlineTransparency=0.6
+hl.Parent=char
+亮点[播放器]=hl
+结束)
+结束
+结束)
+结束)
+
+球员。删除运动员：连接(功能(播放器)
+如果突出显示[播放器]，则
+pcall(函数()突出显示[播放器]：销毁()结束)
+亮点[播放器]=零
+结束
+结束)
